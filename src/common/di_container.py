@@ -1,15 +1,14 @@
 from dependency_injector.containers import DeclarativeContainer, WiringConfiguration
-from dependency_injector.providers import Callable, Dependency, Factory, Singleton
+from dependency_injector.providers import Callable, Dependency, Factory, List, Singleton
 from sqlalchemy_bind_manager import SQLAlchemyBindManager
-from sqlalchemy_bind_manager.repository import SQLAlchemyAsyncRepository
 
 from common.config import AppConfig
 from common.storage.SQLAlchemy import get_binds_metadata
+from common.storage.SQLAlchemy.unit_of_work import AppUnitOfWork
 from domains.books._gateway_interfaces import (
     BookEventGatewayInterface,
-    BookRepositoryInterface,
+    BookUnitOfWorkInterface,
 )
-from domains.books._models import BookModel
 from gateways.event import NullEventGateway
 
 
@@ -62,9 +61,9 @@ class Container(DeclarativeContainer):
         )
     """
 
-    BookRepositoryInterface: Factory[BookRepositoryInterface] = Factory(
-        SQLAlchemyAsyncRepository,
-        bind=SQLAlchemyBindManager.provided.get_async_bind.call(),
-        model_class=BookModel,
+    # The unit of work holds no session, so it can be shared. Each transaction creates its own.
+    BookUnitOfWorkInterface: Singleton[BookUnitOfWorkInterface] = Singleton(
+        AppUnitOfWork,
+        binds=List(SQLAlchemyBindManager.provided.get_async_bind.call()),
     )
     BookEventGatewayInterface: Factory[BookEventGatewayInterface] = Factory(NullEventGateway)

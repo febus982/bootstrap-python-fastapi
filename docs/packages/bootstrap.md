@@ -24,8 +24,9 @@ Even if the code for models appears to remain simple classes, imperative mapping
 transforms them behind the scenes. However, the code in our application should not
 rely on such specific capabilities otherwise we would bind our code to SQLAlchemy.
 
-To handle database operations we use a repository class that is aware of SQLAlchemy.
+To handle database operations we use a unit of work, which opens the transactions, and
+its repositories. These are the classes that are aware of SQLAlchemy.
 In this way, should we need to change our storage implementation (e.g. switch to MongoDB),
-we'll only need to change the repository class, without having to change anything in
+we'll only need to change these classes, without having to change anything in
 our application logic.
 ///

@@ -56,10 +56,9 @@ Uses `dependency-injector` library. Interface mappings are defined in `src/commo
 
 ```python
 # Container maps interfaces to implementations
-BookRepositoryInterface: Factory[BookRepositoryInterface] = Factory(
-    SQLAlchemyAsyncRepository,
-    bind=SQLAlchemyBindManager.provided.get_async_bind.call(),
-    model_class=BookModel,
+BookUnitOfWorkInterface: Singleton[BookUnitOfWorkInterface] = Singleton(
+    AppUnitOfWork,
+    binds=List(SQLAlchemyBindManager.provided.get_async_bind.call()),
 )
 ```
 
@@ -69,8 +68,18 @@ Services use `@inject` decorator with `Provide[]`:
 @inject
 def __init__(
     self,
-    book_repository: BookRepositoryInterface = Provide[BookRepositoryInterface.__name__],
+    uow: BookUnitOfWorkInterface = Provide[BookUnitOfWorkInterface.__name__],
 )
+```
+
+### Database Access
+
+`AppUnitOfWork` in `src/common/storage/SQLAlchemy/unit_of_work.py` declares every repository. Services open short transactions,
+and use the repositories only inside them. Slow work, tasks and events go outside the block:
+
+```python
+async with self._uow.transaction(read_only=True) as active_uow:
+    books = await active_uow.books.find()
 ```
 
 ### Application Bootstrap
@@ -85,7 +94,7 @@ All applications share common initialization via `application_init()` in `src/co
 
 - `_models.py` - SQLAlchemy models (imperative mapping, tables are in `src/common/storage/SQLAlchemy/`)
 - `_service.py` - Business logic services
-- `_gateway_interfaces.py` - Repository/gateway protocols
+- `_gateway_interfaces.py` - Unit of work/repository/gateway protocols
 - `_tasks.py` - Dramatiq async tasks
 - `dto.py` - Pydantic DTOs for API layer
 - `events.py` - CloudEvents definitions
@@ -95,7 +104,7 @@ All applications share common initialization via `application_init()` in `src/co
 
 Tests mirror source structure in `src/tests/`. Key patterns:
 - Integration tests use `TestClient` with in-memory SQLite
-- Unit tests mock dependencies via `AsyncMock`/`MagicMock`
+- Unit tests mock dependencies via `AsyncMock`/`MagicMock`, and the unit of work via `FakeUnitOfWork`
 - 100% coverage required (`fail_under = 100` in pyproject.toml)
 - Storage tests in `tests/storage/` use isolated database fixtures
 

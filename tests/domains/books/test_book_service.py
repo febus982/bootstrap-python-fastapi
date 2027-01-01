@@ -1,4 +1,4 @@
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import MagicMock, patch
 
 from domains.books import _service, dto
 from domains.books._gateway_interfaces import BookEventGatewayInterface
@@ -6,10 +6,10 @@ from domains.books._models import BookModel
 from domains.books._tasks import book_cpu_intensive_task
 
 
-async def test_create_book(book_repository):
+async def test_create_book(fake_uow):
     event_gateway = MagicMock(spec=BookEventGatewayInterface)
     book_service = _service.BookService(
-        book_repository=book_repository,
+        uow=fake_uow.uow,
         event_gateway=event_gateway,
     )
     book = dto.Book(
@@ -24,13 +24,14 @@ async def test_create_book(book_repository):
     assert book.author_name == returned_book.author_name
     assert returned_book.book_id is not None
     event_gateway.emit.assert_called_once()
-    book_repository.save.assert_called_once()
+    fake_uow.repos.books.save.assert_called_once()
+    assert fake_uow.commits == 1
 
 
-async def test_list_books(book_repository):
+async def test_list_books(fake_uow):
     event_gateway = MagicMock(spec=BookEventGatewayInterface)
     book_service = _service.BookService(
-        book_repository=book_repository,
+        uow=fake_uow.uow,
         event_gateway=event_gateway,
     )
     book = BookModel(
@@ -39,8 +40,10 @@ async def test_list_books(book_repository):
         author_name="other",
     )
 
-    book_repository.find = AsyncMock(return_value=[book])
+    fake_uow.repos.books.find.return_value = [book]
 
     returned_books = await book_service.list_books()
     assert [dto.Book.model_validate(book, from_attributes=True)] == returned_books
-    book_repository.find.assert_called_once()
+    fake_uow.repos.books.find.assert_called_once()
+    # A read-only transaction ends with a rollback
+    assert (fake_uow.commits, fake_uow.rollbacks) == (0, 1)

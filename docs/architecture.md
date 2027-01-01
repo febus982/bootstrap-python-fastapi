@@ -36,6 +36,7 @@ flowchart TD
         gateways
         subgraph domains.books["Use Cases"]
             subgraph boundary["Domain Boundary (domains.books)"]
+                BookUnitOfWorkInterface
                 BookRepositoryInterface
                 Book
                 BookService
@@ -60,6 +61,7 @@ flowchart TD
     BookCreatedV1 ~~~ BookModel
     Book ~~~ tasks
     BookService ~~~ tasks
+    BookUnitOfWorkInterface ~~~ tasks
     BookRepositoryInterface ~~~ tasks
 ```
 
@@ -72,7 +74,7 @@ flowchart TD
     dramatiq_worker
     http_app
     subgraph gateways
-      SQLAlchemyRepository
+      AppUnitOfWork
       NullEventGateway
     end
 
@@ -90,6 +92,7 @@ flowchart TD
 
         subgraph data_access_interfaces
           BookEventGatewayInterface
+          BookUnitOfWorkInterface
           BookRepositoryInterface
         end
         subgraph entities

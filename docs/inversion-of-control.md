@@ -22,13 +22,14 @@ Following the principles from clean architecture, `domains` and its subpackages 
 allowed to directly use packages in higher layers and use inversion of control to use
 their functionality. E.g.:
 
-`domains.books` requires a repository class to access books in the database. Such
-functionality is implemented in `SQLAlchemyAsyncRepository` class from
+`domains.books` requires a unit of work to access books in the database: it opens the
+transactions, and provides the repositories to use inside them. Such functionality is
+implemented in the `AppUnitOfWork` class, in `common.storage`, using the
 `sqlalchemy_bind_manager` external package.
 
-`domains.books` contains a `BookRepositoryInterface` protocol that defines the expected
+`domains.books` contains a `BookUnitOfWorkInterface` protocol that defines the expected
 functionality and the whole domain logic is implemented depending on it.
-There's no reference to the `SQLAlchemyAsyncRepository` concrete class or 
+There's no reference to the `AppUnitOfWork` concrete class or 
 `sqlalchemy_bind_manager` package.
 
 We use [dependency-injector](https://python-dependency-injector.ets-labs.org/) to inject
@@ -46,32 +47,45 @@ class BookRepositoryInterface(Protocol):
         ...
 
 
+class ActiveBookUnitOfWorkInterface(Protocol):
+    @property
+    def books(self) -> BookRepositoryInterface:
+        ...
+
+
+class BookUnitOfWorkInterface(Protocol):
+    def transaction(
+        self, *, read_only: bool = False
+    ) -> AbstractAsyncContextManager[ActiveBookUnitOfWorkInterface]:
+        ...
+
+
 # file `domains/books/_service.py`
-from domains.books._gateway_interfaces import BookRepositoryInterface
+from domains.books._gateway_interfaces import BookUnitOfWorkInterface
 from dependency_injector.wiring import Provide, inject
 
 
 class BookService:
-    book_repository: BookRepositoryInterface
+    uow: BookUnitOfWorkInterface
 
     @inject
     def __init__(
             self,
-            book_repository: BookRepositoryInterface = Provide["book_repository"],
+            uow: BookUnitOfWorkInterface = Provide["uow"],
     ) -> None:
-        self.book_repository = book_repository
+        self.uow = uow
 
 
 # file `bootstrap/di_container.py`
-from sqlalchemy_bind_manager.repository import SQLAlchemyAsyncRepository
+from common.storage.SQLAlchemy.unit_of_work import AppUnitOfWork
 from dependency_injector.containers import DeclarativeContainer
-from dependency_injector.providers import Factory
+from dependency_injector.providers import Singleton
 
 
 class Container(DeclarativeContainer):
     # Note that dependency-injector package only allows string references
-    book_repository: Factory[BookRepositoryInterface] = Factory(
-        SQLAlchemyAsyncRepository,
+    uow: Singleton[BookUnitOfWorkInterface] = Singleton(
+        AppUnitOfWork,
         # Other parameters needed by the class
     )
 ``` 
@@ -91,19 +105,19 @@ flowchart TD
             BookService
         end
         subgraph _data_access_interfaces
-            BookRepositoryInterface
+            BookUnitOfWorkInterface
         end
     end
-    subgraph sqlalchemy_bind_manager
-        SQLAlchemyAsyncRepository
+    subgraph common.storage
+        AppUnitOfWork
     end
     
     main --> common.di_injection
     main --> service
     service --> _data_access_interfaces
     common.di_injection --> _data_access_interfaces
-    common.di_injection --> sqlalchemy_bind_manager
-    sqlalchemy_bind_manager -. "implements" .-> _data_access_interfaces
+    common.di_injection --> common.storage
+    common.storage -. "implements" .-> _data_access_interfaces
     di_decorator -. "injects dependency" .-> service
     di_decorator -. "gets dependency" .-> common.di_injection
 ```
@@ -129,30 +143,30 @@ concrete classes because nested imported modules, solving nothing.
 ```python
 # file `domains/books/_service.py`
 from dependency_injector.containers import DynamicContainer
-from domains.books._gateway_interfaces import BookRepositoryInterface
+from domains.books._gateway_interfaces import BookUnitOfWorkInterface
 
 
 class BookService:
-    book_repository: BookRepositoryInterface
+    uow: BookUnitOfWorkInterface
 
     def __init__(
             self,
             container: DynamicContainer,
     ) -> None:
-        self.book_repository = container.book_repository()
+        self.uow = container.uow()
 
 
 # entrypoint
 from domains.books._service import BookService
-from dependency_injector.providers import Factory
-from sqlalchemy_bind_manager.repository import SQLAlchemyAsyncRepository
+from dependency_injector.providers import Singleton
+from common.storage.SQLAlchemy.unit_of_work import AppUnitOfWork
 
 
 def main():
     container = DynamicContainer()
     # Note that dependency-injector package only allows string references
-    container.book_repository = Factory(
-        SQLAlchemyAsyncRepository,
+    container.uow = Singleton(
+        AppUnitOfWork,
         # Other parameters needed by the class
     )
     service = BookService(container)
@@ -168,17 +182,17 @@ flowchart TD
             BookService
         end
         subgraph _data_access_interfaces
-            BookRepositoryInterface
+            BookUnitOfWorkInterface
         end
     end
-    subgraph sqlalchemy_bind_manager
-        SQLAlchemyAsyncRepository
+    subgraph common.storage
+        AppUnitOfWork
     end
     
     main --> container
-    main --> sqlalchemy_bind_manager
+    main --> common.storage
     main -. "passes container as parameter" .-> service
-    sqlalchemy_bind_manager -. "implements" .-> _data_access_interfaces
+    common.storage -. "implements" .-> _data_access_interfaces
     service --> _data_access_interfaces
     service -. "(only for typing)" .-> container
 ```
@@ -188,7 +202,7 @@ flowchart TD
 ### Use a factory
 
 A factory helps with keeping in a single place the mapping between
-`BookRepositoryInterface` and `SQLAlchemyAsyncRepository` but
+`BookUnitOfWorkInterface` and `AppUnitOfWork` but
 **does not** actually implements the Inversion of Control pattern
 (see the Dependency graph). We use local imports to:
 
@@ -206,24 +220,24 @@ and we don't end up in circular dependencies.
 
 ```python
 # file `bootstrap/factories.py`
-from domains.books._gateway_interfaces import BookRepositoryInterface
+from domains.books._gateway_interfaces import BookUnitOfWorkInterface
 
 
-def book_repository_factory() -> BookRepositoryInterface:
-    from sqlalchemy_bind_manager.repository import SQLAlchemyAsyncRepository
-    return SQLAlchemyAsyncRepository()
+def unit_of_work_factory() -> BookUnitOfWorkInterface:
+    from common.storage.SQLAlchemy.unit_of_work import AppUnitOfWork
+    return AppUnitOfWork()
 
 
 # file `domains/books/_service.py`
-from domains.books._gateway_interfaces import BookRepositoryInterface
-from common.factories import book_repository_factory
+from domains.books._gateway_interfaces import BookUnitOfWorkInterface
+from common.factories import unit_of_work_factory
 
 
 class BookService:
-    book_repository: BookRepositoryInterface
+    uow: BookUnitOfWorkInterface
 
     def __init__(self) -> None:
-        self.book_repository = book_repository_factory()
+        self.uow = unit_of_work_factory()
 ```
 
 /// note | Dependency graph
@@ -231,25 +245,25 @@ class BookService:
 ```mermaid
 flowchart TD
     subgraph common.factories
-        book_repository_factory
+        unit_of_work_factory
     end
     subgraph domain.books
         subgraph service
             BookService
         end
         subgraph _data_access_interfaces
-            BookRepositoryInterface
+            BookUnitOfWorkInterface
         end
     end
-    subgraph sqlalchemy_bind_manager
-        SQLAlchemyAsyncRepository
+    subgraph common.storage
+        AppUnitOfWork
     end
     
     service --> _data_access_interfaces
-    service -- "Runtime dependency" --> book_repository_factory
+    service -- "Runtime dependency" --> unit_of_work_factory
     common.factories --> _data_access_interfaces
-    book_repository_factory --> SQLAlchemyAsyncRepository
-    sqlalchemy_bind_manager -. "implements" .-> _data_access_interfaces
+    unit_of_work_factory --> AppUnitOfWork
+    common.storage -. "implements" .-> _data_access_interfaces
 ```
 ///
 
@@ -269,18 +283,18 @@ We would need to implement the functionalities a dependency injection container 
 
 ```python
 # file `bootstrap/injectors.py` (Theoretical)
-def inject_book_repository(f):
+def inject_unit_of_work(f):
     @functools.wraps(f)
     def wrapper(*args, **kwds):
         # This allows overriding the decorator
-        if "book_repository" not in kwds.keys():
-            from common.storage import BookRepository
-            kwds["book_repository"] = BookRepository()
-        elif not isinstance(kwds["book_repository"], BookRepositoryInterface):
+        if "uow" not in kwds.keys():
+            from common.storage.SQLAlchemy.unit_of_work import AppUnitOfWork
+            kwds["uow"] = AppUnitOfWork()
+        elif not isinstance(kwds["uow"], BookUnitOfWorkInterface):
             import warnings
             warnings.warn(
-                f"The specified object ({type(kwds['book_repository'])})"
-                f" is not an instance of BookRepositoryInterface"
+                f"The specified object ({type(kwds['uow'])})"
+                f" is not an instance of BookUnitOfWorkInterface"
             )
         return f(*args, **kwds)
 
