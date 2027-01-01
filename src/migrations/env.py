@@ -281,7 +281,8 @@ async def migrate_all_fixtures() -> None:
 # All the binds are migrated and committed when this returns
 run_migrations(sa_manager, render_as_batch=True)
 
-if not context.is_offline_mode() and context.config.cmd_opts.cmd[0].__name__ == "upgrade":
+options = context.config.cmd_opts  # None when Alembic is called from Python
+if options and options.cmd[0].__name__ == "upgrade" and not context.is_offline_mode():
     # Alembic can be invoked when an event loop is already running (e.g. in async context)
     # so we use a separate thread, where we can always create a new one.
     with ThreadPoolExecutor(max_workers=1) as executor:
