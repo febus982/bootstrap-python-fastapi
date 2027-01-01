@@ -5,6 +5,7 @@ from sqlalchemy_bind_manager import SQLAlchemyBindManager
 from common.config import AppConfig
 from common.storage.SQLAlchemy import get_binds_metadata, open_bind_manager
 from common.storage.SQLAlchemy.unit_of_work import AppUnitOfWork
+from common.telemetry import trace_sqlalchemy_binds
 from domains.books._gateway_interfaces import (
     BookEventGatewayInterface,
     BookUnitOfWorkInterface,
@@ -52,6 +53,7 @@ class Container(DeclarativeContainer):
     asynchronous resource receives a Future. Inject the provider they use.
     """
     sqlalchemy_connections = Resource(open_bind_manager, SQLAlchemyBindManager)
+    sqlalchemy_tracing = Resource(trace_sqlalchemy_binds, SQLAlchemyBindManager)
 
     """
     Interface => Class mappings

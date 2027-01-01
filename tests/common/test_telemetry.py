@@ -1,9 +1,16 @@
 import asyncio
+from contextlib import contextmanager
 from unittest.mock import MagicMock, call, patch
 
 import pytest
+from opentelemetry.instrumentation.sqlalchemy import SQLAlchemyInstrumentor
+from opentelemetry.sdk.trace import TracerProvider
+from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+from sqlalchemy import text
+from sqlalchemy_bind_manager import SQLAlchemyBindManager, SQLAlchemyConfig
 
-from common.telemetry import trace_function
+from common.telemetry import trace_function, trace_sqlalchemy_binds
 
 
 @pytest.fixture
@@ -194,3 +201,49 @@ async def test_exception_in_function_async(mock_tracer):
     mock_tracer.start_as_current_span.assert_called_once_with("failing_func")
     mock_span.record_exception.assert_called_once()
     mock_span.set_status.assert_called_once()
+
+
+def _statements(exporter: InMemorySpanExporter) -> list[str]:
+    attributes = (span.attributes or {} for span in exporter.get_finished_spans())
+    return [str(attrs["db.statement"]) for attrs in attributes if "db.statement" in attrs]
+
+
+async def test_trace_sqlalchemy_binds_traces_the_queries_until_the_block_exits():
+    provider = TracerProvider()
+    exporter = InMemorySpanExporter()
+    provider.add_span_processor(SimpleSpanProcessor(exporter))
+    async with SQLAlchemyBindManager(
+        config=SQLAlchemyConfig(engine_url="sqlite+aiosqlite://", async_engine=True)
+    ) as manager:
+        engine = manager.get_async_bind().engine
+
+        with contextmanager(trace_sqlalchemy_binds)(manager, tracer_provider=provider):
+            async with engine.connect() as connection:
+                await connection.execute(text("SELECT 1"))
+        async with engine.connect() as connection:
+            await connection.execute(text("SELECT 2"))
+
+    assert _statements(exporter) == ["SELECT 1"]
+
+
+def test_trace_sqlalchemy_binds_traces_the_sync_engines():
+    provider = TracerProvider()
+    exporter = InMemorySpanExporter()
+    provider.add_span_processor(SimpleSpanProcessor(exporter))
+    manager = SQLAlchemyBindManager(config=SQLAlchemyConfig(engine_url="sqlite://"))
+
+    with contextmanager(trace_sqlalchemy_binds)(manager, tracer_provider=provider):
+        with manager.get_sync_bind().engine.connect() as connection:
+            connection.execute(text("SELECT 1"))
+
+    assert _statements(exporter) == ["SELECT 1"]
+
+
+def test_trace_sqlalchemy_binds_stops_tracing_when_the_block_fails():
+    manager = SQLAlchemyBindManager(config=SQLAlchemyConfig(engine_url="sqlite://"))
+
+    with pytest.raises(RuntimeError), contextmanager(trace_sqlalchemy_binds)(manager):
+        assert SQLAlchemyInstrumentor().is_instrumented_by_opentelemetry
+        raise RuntimeError
+
+    assert not SQLAlchemyInstrumentor().is_instrumented_by_opentelemetry

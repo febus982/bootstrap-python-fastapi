@@ -145,6 +145,10 @@ class Container(DeclarativeContainer):
 `SQLAlchemyBindManager` is still a `Singleton`. If it was an asynchronous resource itself,
 every class that depends on it would be injected with a `Future`.
 
+The `sqlalchemy_tracing` resource traces the queries of the bind manager's engines. It can't
+be done in `instrument_third_party()` with the other libraries: sqlalchemy-bind-manager
+imports `create_async_engine` before an entry point can instrument it.
+
 ## Alternate approaches to Dependency Injection
 
 Using a Dependency Injection container is the easier solution because it usually takes

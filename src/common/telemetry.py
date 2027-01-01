@@ -1,3 +1,4 @@
+from collections.abc import Iterator
 from functools import wraps
 from inspect import iscoroutinefunction
 
@@ -14,6 +15,7 @@ from opentelemetry.sdk.resources import Resource
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import BatchSpanProcessor
 from opentelemetry_instrumentor_dramatiq import DramatiqInstrumentor
+from sqlalchemy_bind_manager import SQLAlchemyAsyncBind, SQLAlchemyBindManager
 
 from .config import AppConfig
 
@@ -159,4 +161,29 @@ def instrument_third_party():
     """
     DramatiqInstrumentor().instrument()
     HTTPXClientInstrumentor().instrument()
-    SQLAlchemyInstrumentor().instrument()
+
+
+def trace_sqlalchemy_binds(
+    manager: SQLAlchemyBindManager, tracer_provider: trace.TracerProvider | None = None
+) -> Iterator[None]:
+    """
+    Traces the queries of the bind manager's engines until the block exits.
+
+    The engines are instrumented once they exist, rather than by wrapping `create_engine` in
+    `instrument_third_party`: sqlalchemy-bind-manager imports `create_async_engine` before any entry
+    point can wrap it, so its engines would never be traced.
+
+    The instrumentor applies once per process: this must be the only place that instruments
+    SQLAlchemy, or this call becomes a no-op and the queries go untraced again.
+
+    `tracer_provider` defaults to the global one.
+    """
+    engines = [
+        bind.engine.sync_engine if isinstance(bind, SQLAlchemyAsyncBind) else bind.engine
+        for bind in manager.get_binds().values()
+    ]
+    SQLAlchemyInstrumentor().instrument(engines=engines, tracer_provider=tracer_provider)
+    try:
+        yield
+    finally:
+        SQLAlchemyInstrumentor().uninstrument()
