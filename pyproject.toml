@@ -17,7 +17,8 @@ dependencies = [
     "hiredis<4.0.0,>=3.1.0", # Recommended by dramatiq
     "httpx>=0.23.0",
     "opentelemetry-instrumentation-httpx",
-    "opentelemetry-instrumentation-sqlalchemy",
+    "opentelemetry-instrumentation-logging>=0.67b2",
+    "opentelemetry-instrumentation-sqlalchemy>=0.67b2",
     "opentelemetry-instrumentor-dramatiq",
     "opentelemetry-exporter-otlp",
     "opentelemetry-sdk",
@@ -25,8 +26,8 @@ dependencies = [
     "pydantic<3.0.0,>=2.2.1",
     "pydantic-asyncapi>=0.2.1",
     "pydantic-settings<3.0.0,>=2.0.3",
-    "SQLAlchemy[asyncio,mypy]<3.0.0,>=2.0.0",
-    "sqlalchemy-bind-manager",
+    "SQLAlchemy[asyncio,mypy]<3.0.0,>=2.1.0",
+    "sqlalchemy-bind-manager>=1.0.0b1,<2",
     "structlog<25.4.1,>=25.4.0",
 ]
 
@@ -52,7 +53,7 @@ socketio = [
 migrations = [
     "alembic<2.0.0,>=1.11.1",
     "factory-boy<4.0.0,>=3.3.3",
-    "sqlalchemy-bind-manager[alembic]",
+    "sqlalchemy-bind-manager[alembic]>=1.0.0b1,<2",
 ]
 dev = [
     "asynctest",
@@ -72,10 +73,6 @@ dev = [
     "strawberry-graphql[debug-server,fastapi]",
     "pymdown-extensions",
 ]
-
-[tool.uv.sources]
-# v1 is not released on PyPI yet. Replace this entry with `>=1,<2` in the dependencies when it is.
-sqlalchemy-bind-manager = { git = "https://github.com/febus982/sqlalchemy-bind-manager", rev = "b85bd7e54739e20b7ca79daef15260f3777c143d" }
 
 [build-system]
 requires = ["pdm-backend"]
