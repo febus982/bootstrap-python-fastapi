@@ -1,10 +1,10 @@
 from dependency_injector.containers import DeclarativeContainer, WiringConfiguration
-from dependency_injector.providers import Dependency, Factory, Object, Singleton
+from dependency_injector.providers import Callable, Dependency, Factory, Singleton
 from sqlalchemy_bind_manager import SQLAlchemyBindManager
 from sqlalchemy_bind_manager.repository import SQLAlchemyAsyncRepository
 
 from common.config import AppConfig
-from common.storage.SQLAlchemy import BINDS_METADATA
+from common.storage.SQLAlchemy import get_binds_metadata
 from domains.books._gateway_interfaces import (
     BookEventGatewayInterface,
     BookRepositoryInterface,
@@ -42,8 +42,7 @@ class Container(DeclarativeContainer):
     SQLAlchemyBindManager = Singleton(
         SQLAlchemyBindManager,
         config=config.provided.SQLALCHEMY_CONFIG,
-        # `Object` prevents the container from copying the metadata
-        metadata=Object(BINDS_METADATA),
+        metadata=Callable(get_binds_metadata, config.provided.SQLALCHEMY_CONFIG),
     )
 
     """

@@ -7,7 +7,6 @@ from .config import AppConfig
 from .di_container import Container
 from .dramatiq import init_dramatiq
 from .logs import init_logger
-from .storage import init_storage
 from .telemetry import instrument_opentelemetry
 
 
@@ -25,7 +24,6 @@ def application_init(
         config=Object(app_config),
     )
     init_logger(app_config)
-    init_storage()
     init_dramatiq(app_config)
     init_asyncapi_info(app_config.APP_NAME)
     instrument_opentelemetry(app_config)

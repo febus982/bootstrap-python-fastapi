@@ -78,13 +78,12 @@ def __init__(
 All applications share common initialization via `application_init()` in `src/common/bootstrap.py`:
 - Configures DI container
 - Initializes logging (structlog)
-- Sets up SQLAlchemy storage
 - Configures Dramatiq
 - Instruments OpenTelemetry
 
 ### Domain Structure (example: `domains/books/`)
 
-- `_models.py` - SQLAlchemy models (imperative mapping)
+- `_models.py` - SQLAlchemy models (imperative mapping, tables are in `src/common/storage/SQLAlchemy/`)
 - `_service.py` - Business logic services
 - `_gateway_interfaces.py` - Repository/gateway protocols
 - `_tasks.py` - Dramatiq async tasks

@@ -5,7 +5,7 @@ The `bootstrap` package contains logic that is shared among the external layer
 
 It contains the following submodules and packages (and related responsibilities):
 
-* `bootstrap.bootstrap`: The application initialisation logic (database, logging,
+* `bootstrap.bootstrap`: The application initialisation logic (dependency injection, logging,
   dramatiq tasks) necessary to run the domain logic. It uses `bootstrap.config` and
   `bootstrap.di_container` subpackages. It does not contain the specific HTTP
   framework initialisation (or other frameworks such as GRPC).
@@ -15,7 +15,8 @@ It contains the following submodules and packages (and related responsibilities)
 * `bootstrap.di_container`: The dependency injection container configuration.
 * `bootstrap.storage`: The storage configuration (SQLAlchemy). This setup uses
   [Imperative Mapping](https://docs.sqlalchemy.org/en/20/orm/mapping_styles.html#imperative-mapping)
-  so that our models remains simple classes.
+  so that our models remains simple classes. The tables are declared at module level in
+  `default_bind_tables`, so importing `bootstrap.storage.SQLAlchemy` maps the models.
 
 /// warning | Note about SQLAlchemy ORM Imperative Mapping
 
