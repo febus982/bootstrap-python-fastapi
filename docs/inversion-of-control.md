@@ -123,6 +123,28 @@ flowchart TD
 ```
 ///
 
+## Startup and shutdown
+
+Some dependencies must be closed when the application stops, such as the database connections.
+The container declares them as
+[resources](https://python-dependency-injector.ets-labs.org/providers/resource.html), and the
+HTTP and Socket.io applications open and close them using `container_lifespan()` as their ASGI
+lifespan:
+
+```python
+async def open_bind_manager(manager: SQLAlchemyBindManager) -> AsyncIterator[None]:
+    async with manager:
+        yield
+
+
+class Container(DeclarativeContainer):
+    SQLAlchemyBindManager = Singleton(SQLAlchemyBindManager, ...)
+    sqlalchemy_connections = Resource(open_bind_manager, SQLAlchemyBindManager)
+```
+
+`SQLAlchemyBindManager` is still a `Singleton`. If it was an asynchronous resource itself,
+every class that depends on it would be injected with a `Future`.
+
 ## Alternate approaches to Dependency Injection
 
 Using a Dependency Injection container is the easier solution because it usually takes

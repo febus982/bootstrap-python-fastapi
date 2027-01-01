@@ -1,9 +1,9 @@
 from dependency_injector.containers import DeclarativeContainer, WiringConfiguration
-from dependency_injector.providers import Callable, Dependency, Factory, List, Singleton
+from dependency_injector.providers import Callable, Dependency, Factory, List, Resource, Singleton
 from sqlalchemy_bind_manager import SQLAlchemyBindManager
 
 from common.config import AppConfig
-from common.storage.SQLAlchemy import get_binds_metadata
+from common.storage.SQLAlchemy import get_binds_metadata, open_bind_manager
 from common.storage.SQLAlchemy.unit_of_work import AppUnitOfWork
 from domains.books._gateway_interfaces import (
     BookEventGatewayInterface,
@@ -43,6 +43,15 @@ class Container(DeclarativeContainer):
         config=config.provided.SQLALCHEMY_CONFIG,
         metadata=Callable(get_binds_metadata, config.provided.SQLALCHEMY_CONFIG),
     )
+
+    """
+    Resources
+
+    They are opened when the application starts and closed when it stops, by
+    `container_lifespan()`. Don't inject them: a class that depends on an
+    asynchronous resource receives a Future. Inject the provider they use.
+    """
+    sqlalchemy_connections = Resource(open_bind_manager, SQLAlchemyBindManager)
 
     """
     Interface => Class mappings

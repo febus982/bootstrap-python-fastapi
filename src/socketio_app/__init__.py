@@ -4,6 +4,7 @@ import socketio
 from starlette.routing import Mount, Route, Router
 
 from common import AppConfig, application_init
+from common.bootstrap import container_lifespan
 from common.di_container import Container
 from common.telemetry import instrument_third_party
 from socketio_app.namespaces.chat import ChatNamespace
@@ -36,6 +37,6 @@ def create_app(
 
     # No need for whole starlette, we're rendering a simple couple of endpoints
     # https://www.starlette.io/routing/#working-with-router-instances
-    app = Router(routes=routes)
+    app = Router(routes=routes, lifespan=container_lifespan(ref.di_container))
 
     return app

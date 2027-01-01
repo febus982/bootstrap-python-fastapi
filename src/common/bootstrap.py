@@ -1,3 +1,7 @@
+from collections.abc import AsyncIterator, Callable
+from contextlib import AbstractAsyncContextManager, asynccontextmanager
+from typing import Any
+
 from dependency_injector.containers import Container as DI_Container
 from dependency_injector.providers import Object
 from pydantic import BaseModel, ConfigDict
@@ -31,3 +35,21 @@ def application_init(
     return InitReference(
         di_container=container,
     )
+
+
+def container_lifespan(container: DI_Container) -> Callable[[Any], AbstractAsyncContextManager[None]]:
+    """
+    ASGI lifespan that opens the container resources when the application
+    starts, and closes them when it stops.
+    """
+
+    @asynccontextmanager
+    async def lifespan(_app: Any) -> AsyncIterator[None]:
+        # These are awaitable because the container has asynchronous resources
+        await container.init_resources()  # type: ignore[misc]
+        try:
+            yield
+        finally:
+            await container.shutdown_resources()  # type: ignore[misc]
+
+    return lifespan

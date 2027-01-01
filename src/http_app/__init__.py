@@ -6,6 +6,7 @@ from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
 from starlette.responses import JSONResponse
 
 from common import AppConfig, application_init
+from common.bootstrap import container_lifespan
 from common.di_container import Container
 from common.errors import ApplicationError
 from common.telemetry import instrument_third_party
@@ -38,6 +39,7 @@ def create_app(
     app = FastAPI(
         debug=app_config.DEBUG,
         title=app_config.APP_NAME,
+        lifespan=container_lifespan(ref.di_container),
     )
     init_exception_handlers(app)
 
