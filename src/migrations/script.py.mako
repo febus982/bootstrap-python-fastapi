@@ -1,7 +1,4 @@
-<%!
-import re
-
-%>"""${message}
+"""${message}
 
 Revision ID: ${up_revision}
 Revises: ${down_revision | comma,n}
@@ -25,17 +22,27 @@ def upgrade(engine_name: str) -> None:
 
 def downgrade(engine_name: str) -> None:
     globals()[f"downgrade_{engine_name}"]()
-<%
-    db_names = config.get_main_option("databases")
-%>
-## generate an "upgrade_<xyz>() / downgrade_<xyz>()" function
-## for each database name in the ini file.
 
-% for db_name in re.split(r',\s*', db_names):
+<%
+    # Set by run_migrations() in env.py, from the bind names of the manager
+    db_names = config.get_main_option("databases")
+    if not db_names:
+        raise RuntimeError(
+            "No bind names: env.py did not run. "
+            "Set `revision_environment = true` in the Alembic configuration."
+        )
+%>
+
+## generate an "upgrade_<xyz>() / downgrade_<xyz>()" function
+## for each bind of the manager.
+
+% for db_name in db_names.split(","):
+
 def upgrade_${db_name}() -> None:
     ${context.get(f"{db_name}_upgrades", "pass")}
 
 
 def downgrade_${db_name}() -> None:
     ${context.get(f"{db_name}_downgrades", "pass")}
+
 % endfor

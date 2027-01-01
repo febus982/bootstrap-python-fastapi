@@ -52,6 +52,7 @@ socketio = [
 migrations = [
     "alembic<2.0.0,>=1.11.1",
     "factory-boy<4.0.0,>=3.3.3",
+    "sqlalchemy-bind-manager[alembic]",
 ]
 dev = [
     "asynctest",
@@ -71,6 +72,10 @@ dev = [
     "strawberry-graphql[debug-server,fastapi]",
     "pymdown-extensions",
 ]
+
+[tool.uv.sources]
+# v1 is not released on PyPI yet. Replace this entry with `>=1,<2` in the dependencies when it is.
+sqlalchemy-bind-manager = { git = "https://github.com/febus982/sqlalchemy-bind-manager", rev = "b85bd7e54739e20b7ca79daef15260f3777c143d" }
 
 [build-system]
 requires = ["pdm-backend"]

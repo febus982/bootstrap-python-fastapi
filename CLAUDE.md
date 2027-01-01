@@ -58,7 +58,7 @@ Uses `dependency-injector` library. Interface mappings are defined in `src/commo
 # Container maps interfaces to implementations
 BookRepositoryInterface: Factory[BookRepositoryInterface] = Factory(
     SQLAlchemyAsyncRepository,
-    bind=SQLAlchemyBindManager.provided.get_bind.call(),
+    bind=SQLAlchemyBindManager.provided.get_async_bind.call(),
     model_class=BookModel,
 )
 ```

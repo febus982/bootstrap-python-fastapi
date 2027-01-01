@@ -63,7 +63,7 @@ class BookService:
 
 
 # file `bootstrap/di_container.py`
-from sqlalchemy_bind_manager._repository import SQLAlchemyAsyncRepository
+from sqlalchemy_bind_manager.repository import SQLAlchemyAsyncRepository
 from dependency_injector.containers import DeclarativeContainer
 from dependency_injector.providers import Factory
 
@@ -145,7 +145,7 @@ class BookService:
 # entrypoint
 from domains.books._service import BookService
 from dependency_injector.providers import Factory
-from sqlalchemy_bind_manager._repository import SQLAlchemyAsyncRepository
+from sqlalchemy_bind_manager.repository import SQLAlchemyAsyncRepository
 
 
 def main():
@@ -210,7 +210,7 @@ from domains.books._gateway_interfaces import BookRepositoryInterface
 
 
 def book_repository_factory() -> BookRepositoryInterface:
-    from sqlalchemy_bind_manager._repository import SQLAlchemyAsyncRepository
+    from sqlalchemy_bind_manager.repository import SQLAlchemyAsyncRepository
     return SQLAlchemyAsyncRepository()
 
 
