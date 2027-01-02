@@ -1,17 +1,16 @@
-from unittest.mock import AsyncMock, MagicMock
-
 import pytest
+from sqlalchemy_bind_manager.testing import FakeUnitOfWork
 
-from domains.books._gateway_interfaces import BookRepositoryInterface
+from common.storage.SQLAlchemy.unit_of_work import AppUnitOfWork
 
 
 @pytest.fixture
-def book_repository() -> MagicMock:
+def fake_uow() -> FakeUnitOfWork[AppUnitOfWork]:
     def _save_book(x):
         x.book_id = 123
         return x
 
-    repo = MagicMock(spec=BookRepositoryInterface)
-    repo.save = AsyncMock(side_effect=_save_book)
+    fake = FakeUnitOfWork(AppUnitOfWork)
+    fake.repos.books.save.side_effect = _save_book
 
-    return repo
+    return fake

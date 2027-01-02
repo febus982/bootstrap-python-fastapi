@@ -1,15 +1,21 @@
+import asyncio
 import logging
+from collections.abc import AsyncIterator
 from unittest.mock import MagicMock, patch
 
 import orjson
 import pytest
-from dramatiq import get_broker, get_encoder
+from dependency_injector.containers import DeclarativeContainer
+from dependency_injector.providers import Dependency, Object, Resource
+from dramatiq import Worker, get_broker, get_encoder
+from dramatiq.asyncio import get_event_loop_thread
 from dramatiq.brokers.stub import StubBroker
 from dramatiq.encoder import DecodeError
+from dramatiq.middleware import AsyncIO, MiddlewareError
 
 from common import AppConfig
 from common.config import DramatiqConfig
-from common.dramatiq import ORJSONEncoder, init_dramatiq
+from common.dramatiq import ContainerResources, ORJSONEncoder, init_dramatiq
 
 
 @patch("common.dramatiq.orjson.dumps", return_value=b"serialized")
@@ -67,3 +73,53 @@ def test_init_dramatiq_without_redis_url(caplog):
         init_dramatiq(config)
 
     assert "Running a non-test/non-local environment without Redis URL set" in caplog.text
+
+
+async def _record_lifespan(events: list) -> AsyncIterator[None]:
+    events.append(("open", asyncio.get_running_loop()))
+    yield
+    events.append(("close", asyncio.get_running_loop()))
+
+
+class _RecordingContainer(DeclarativeContainer):
+    events = Dependency(instance_of=list)
+    resource = Resource(_record_lifespan, events)
+
+
+async def _fail_to_open() -> AsyncIterator[None]:
+    raise ConnectionError("database unreachable")
+    yield
+
+
+class _FailingContainer(DeclarativeContainer):
+    resource = Resource(_fail_to_open)
+
+
+def test_container_resources_are_open_while_the_worker_runs():
+    events: list = []
+    broker = StubBroker()
+    broker.add_middleware(AsyncIO())
+    broker.add_middleware(ContainerResources(_RecordingContainer(events=Object(events))))
+    worker = Worker(broker, worker_timeout=100)
+
+    worker.start()
+    event_loop = get_event_loop_thread().loop  # type: ignore[union-attr]
+    assert events == [("open", event_loop)]
+    worker.stop()
+
+    # On the AsyncIO middleware's event loop, the one the asynchronous actors use
+    assert events == [("open", event_loop), ("close", event_loop)]
+
+
+def test_worker_fails_to_start_when_the_container_resources_fail_to_open():
+    broker = StubBroker()
+    broker.add_middleware(AsyncIO())
+    broker.add_middleware(ContainerResources(_FailingContainer()))
+    worker = Worker(broker, worker_timeout=100)
+
+    with pytest.raises(MiddlewareError) as error:
+        worker.start()
+
+    assert isinstance(error.value.__cause__, ConnectionError)
+    # Stops the event loop thread that the AsyncIO middleware started
+    AsyncIO().after_worker_shutdown(broker, worker)

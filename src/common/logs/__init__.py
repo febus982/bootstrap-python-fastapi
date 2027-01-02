@@ -2,7 +2,7 @@ import logging
 from typing import List
 
 import structlog
-from opentelemetry.sdk._logs import LoggingHandler
+from opentelemetry.instrumentation.logging.handler import LoggingHandler
 from structlog.typing import Processor
 
 from common.config import AppConfig

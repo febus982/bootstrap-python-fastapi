@@ -1,6 +1,3 @@
-from collections.abc import Iterator
-from unittest.mock import patch
-
 import pytest
 from dependency_injector.providers import Object
 from starlette.routing import Router
@@ -17,8 +14,5 @@ def test_di_container(test_config) -> Container:
 
 
 @pytest.fixture(scope="session")
-def testapp(test_config, test_di_container) -> Iterator[Router]:
-    # We don't need the storage to test the HTTP app
-    with patch("common.bootstrap.init_storage", return_value=None):
-        app = create_app(test_config=test_config, test_di_container=test_di_container)
-        yield app
+def testapp(test_config, test_di_container) -> Router:
+    return create_app(test_config=test_config, test_di_container=test_di_container)

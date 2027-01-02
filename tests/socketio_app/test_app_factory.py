@@ -1,5 +1,3 @@
-from unittest.mock import patch
-
 import socketio
 from starlette.routing import Mount, Router
 
@@ -16,16 +14,14 @@ def test_create_app_returns_router():
 def test_create_app_with_custom_config():
     """Test that create_app accepts custom config"""
     test_config = AppConfig(DEBUG=True)
-    with patch("common.bootstrap.init_storage", return_value=None):
-        app = create_app(test_config=test_config)
+    app = create_app(test_config=test_config)
 
     assert isinstance(app, Router)
 
 
 def test_create_app_routes():
     """Test that create_app creates all expected routes"""
-    with patch("common.bootstrap.init_storage", return_value=None):
-        app = create_app()
+    app = create_app()
 
     # Check that we have exactly 3 routes (docs JSON, docs HTML, and socketio mount)
     assert len(app.routes) == 3
@@ -44,8 +40,7 @@ def test_create_app_routes():
 
 def test_create_app_socketio_namespace():
     """Test that socketio server has the chat namespace registered"""
-    with patch("common.bootstrap.init_storage", return_value=None):
-        app = create_app()
+    app = create_app()
 
     # Find the socketio mount
     socketio_mount = next(route for route in app.routes if isinstance(route, Mount))

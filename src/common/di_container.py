@@ -1,14 +1,15 @@
 from dependency_injector.containers import DeclarativeContainer, WiringConfiguration
-from dependency_injector.providers import Dependency, Factory, Singleton
+from dependency_injector.providers import Callable, Dependency, Factory, List, Resource, Singleton
 from sqlalchemy_bind_manager import SQLAlchemyBindManager
-from sqlalchemy_bind_manager.repository import SQLAlchemyAsyncRepository
 
 from common.config import AppConfig
+from common.storage.SQLAlchemy import get_binds_metadata, open_bind_manager
+from common.storage.SQLAlchemy.unit_of_work import AppUnitOfWork
+from common.telemetry import trace_sqlalchemy_binds
 from domains.books._gateway_interfaces import (
     BookEventGatewayInterface,
-    BookRepositoryInterface,
+    BookUnitOfWorkInterface,
 )
-from domains.books._models import BookModel
 from gateways.event import NullEventGateway
 
 
@@ -41,7 +42,18 @@ class Container(DeclarativeContainer):
     SQLAlchemyBindManager = Singleton(
         SQLAlchemyBindManager,
         config=config.provided.SQLALCHEMY_CONFIG,
+        metadata=Callable(get_binds_metadata, config.provided.SQLALCHEMY_CONFIG),
     )
+
+    """
+    Resources
+
+    They are opened when the application starts and closed when it stops, by
+    `container_lifespan()`. Don't inject them: a class that depends on an
+    asynchronous resource receives a Future. Inject the provider they use.
+    """
+    sqlalchemy_connections = Resource(open_bind_manager, SQLAlchemyBindManager)
+    sqlalchemy_tracing = Resource(trace_sqlalchemy_binds, SQLAlchemyBindManager)
 
     """
     Interface => Class mappings
@@ -60,9 +72,9 @@ class Container(DeclarativeContainer):
         )
     """
 
-    BookRepositoryInterface: Factory[BookRepositoryInterface] = Factory(
-        SQLAlchemyAsyncRepository,
-        bind=SQLAlchemyBindManager.provided.get_bind.call(),
-        model_class=BookModel,
+    # The unit of work holds no session, so it can be shared. Each transaction creates its own.
+    BookUnitOfWorkInterface: Singleton[BookUnitOfWorkInterface] = Singleton(
+        AppUnitOfWork,
+        binds=List(SQLAlchemyBindManager.provided.get_async_bind.call()),
     )
     BookEventGatewayInterface: Factory[BookEventGatewayInterface] = Factory(NullEventGateway)

@@ -3,6 +3,7 @@ import hashlib
 import importlib
 import logging
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from os import listdir, path
 from os.path import isfile, join
@@ -10,41 +11,29 @@ from types import ModuleType
 from typing import List, Union
 
 from alembic import context
-from sqlalchemy import DateTime, String
-from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
-from sqlalchemy.orm import Mapped, Session, mapped_column, sessionmaker
+from sqlalchemy import DateTime, MetaData, String
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
+from sqlalchemy_bind_manager import SQLAlchemyAsyncBind
+from sqlalchemy_bind_manager.alembic import run_migrations
 
 from common.bootstrap import application_init
 from common.config import AppConfig
 
-USE_TWOPHASE = False
-
-
-# this is the Alembic Config object, which provides
-# access to the values within the .ini file in use.
-config = context.config
-
 # Interpret the config file for Python logging.
 # This line sets up loggers basically.
-# if config.config_file_name is not None:
-#     fileConfig(config.config_file_name)
-
-# gather section names referring to different
-# databases.  These are named "engine1", "engine2"
-# in the sample .ini file.
-# db_names = config.get_main_option("databases")
+# if context.config.config_file_name is not None:
+#     fileConfig(context.config.config_file_name)
 
 di_container = application_init(AppConfig()).di_container
-logger = logging.getLogger("alembic.env")
 sa_manager = di_container.SQLAlchemyBindManager()
 
-target_metadata = sa_manager.get_bind_mappers_metadata()
-db_names = target_metadata.keys()
-config.set_main_option("databases", ",".join(db_names))
 
+def generate_fixture_migration_model(bind_metadata: MetaData):
+    class Base(DeclarativeBase):
+        metadata = bind_metadata
 
-def generate_fixture_migration_model(declarative_base: type):
-    class FixtureMigration(declarative_base):
+    class FixtureMigration(Base):
         __tablename__ = "alembic_fixtures"
 
         bind: Mapped[str] = mapped_column(String(255), primary_key=True)
@@ -59,28 +48,11 @@ def generate_fixture_migration_model(declarative_base: type):
     return FixtureMigration
 
 
-fixture_migration_models = {}
-for name in db_names:
-    fixture_migration_models[name] = generate_fixture_migration_model(sa_manager.get_bind(name).declarative_base)
-
-
-# add your model's MetaData objects here
-# for 'autogenerate' support.  These must be set
-# up to hold just those tables targeting a
-# particular database. table.tometadata() may be
-# helpful here in case a "copy" of
-# a MetaData is needed.
-# from myapp import mymodel
-# target_metadata = {
-#       'engine1':mymodel.metadata1,
-#       'engine2':mymodel.metadata2
-# }
-
-
-# other values from the config, defined by the needs of env.py,
-# can be acquired:
-# my_important_option = config.get_main_option("my_important_option")
-# ... etc.
+# These must be declared before running the migrations, so Alembic can see their tables
+fixture_migration_models = {
+    name: generate_fixture_migration_model(metadata)
+    for name, metadata in sa_manager.get_bind_mappers_metadata().items()
+}
 
 
 class FixtureHandler:
@@ -296,153 +268,22 @@ class FixtureHandler:
                     cls.logger.error(f"`{fixture_module.__name__}` fixtures failed to apply to `{bind_name}` bind")
 
 
-def run_migrations_offline() -> None:
-    """Run migrations in 'offline' mode.
-
-    This configures the context with just a URL
-    and not an Engine, though an Engine is acceptable
-    here as well.  By skipping the Engine creation
-    we don't even need a DBAPI to be available.
-
-    Calls to context.execute() here emit the given string to the
-    script output.
-
-    """
-    # for the --sql use case, run migrations for each URL into
-    # individual files.
-
-    engines = {}
-    for name in db_names:
-        engines[name] = {}
-        engines[name]["url"] = sa_manager.get_bind(name).engine.url
-
-    for name, rec in engines.items():
-        logger.info(f"Migrating database {name}")
-        file_ = f"{name}.sql"
-        logger.info(f"Writing output to {file_}")
-        with open(file_, "w") as buffer:
-            context.configure(
-                url=rec["url"],
-                output_buffer=buffer,
-                target_metadata=target_metadata.get(name),
-                literal_binds=True,
-                dialect_opts={"paramstyle": "named"},
-                render_as_batch=True,
-            )
-            with context.begin_transaction():
-                context.run_migrations(engine_name=name)
-
-
-def do_run_migration(conn, name):
-    context.configure(
-        connection=conn,
-        upgrade_token=f"{name}_upgrades",
-        downgrade_token=f"{name}_downgrades",
-        target_metadata=target_metadata.get(name),
-        render_as_batch=True,
-    )
-    context.run_migrations(engine_name=name)
-
-
-async def run_migrations_online() -> None:
-    """Run migrations in 'online' mode.
-
-    In this scenario we need to create an Engine
-    and associate a connection with the context.
-    """
-
-    # for the direct-to-DB use case, start a transaction on all
-    # engines, then run all migrations, then commit all transactions.
-
-    engines = {}
-    for name in db_names:
-        engines[name] = {}
-        engines[name]["engine"] = sa_manager.get_bind(name).engine
-
-    for name, rec in engines.items():
-        engine = rec["engine"]
-        if isinstance(engine, AsyncEngine):
-            rec["connection"] = conn = await engine.connect()
-
-            if USE_TWOPHASE:
-                rec["transaction"] = await conn.begin_twophase()
+async def migrate_all_fixtures() -> None:
+    # Dispose all engines on exit to prevent hanging connections
+    async with sa_manager:
+        for name, bind in sa_manager.get_binds().items():
+            if isinstance(bind, SQLAlchemyAsyncBind):
+                await FixtureHandler.a_migrate_fixtures(bind_name=name, session=async_sessionmaker(bind=bind.engine))
             else:
-                rec["transaction"] = await conn.begin()
-        else:
-            rec["connection"] = conn = engine.connect()
-
-            if USE_TWOPHASE:
-                rec["transaction"] = conn.begin_twophase()
-            else:
-                rec["transaction"] = conn.begin()
-
-    try:
-        for name, rec in engines.items():
-            logger.info(f"Migrating database {name}")
-            if isinstance(rec["engine"], AsyncEngine):
-
-                def migration_callable(*args, **kwargs):
-                    return do_run_migration(*args, name=name, **kwargs)
-
-                await rec["connection"].run_sync(migration_callable)
-            else:
-                do_run_migration(rec["connection"], name)
-
-        if USE_TWOPHASE:
-            for rec in engines.values():
-                if isinstance(rec["engine"], AsyncEngine):
-                    await rec["transaction"].prepare()
-                else:
-                    rec["transaction"].prepare()
-
-        for rec in engines.values():
-            if isinstance(rec["engine"], AsyncEngine):
-                await rec["transaction"].commit()
-            else:
-                rec["transaction"].commit()
-
-        if context.config.cmd_opts.cmd[0].__name__ == "upgrade":
-            for name, rec in engines.items():
-                if isinstance(rec["engine"], AsyncEngine):
-                    await FixtureHandler.a_migrate_fixtures(
-                        bind_name=name,
-                        session=async_sessionmaker(bind=rec["connection"]),
-                    )
-                else:
-                    FixtureHandler.migrate_fixtures(bind_name=name, session=sessionmaker(bind=rec["connection"]))
-    except:
-        for rec in engines.values():
-            if isinstance(rec["engine"], AsyncEngine):
-                await rec["transaction"].rollback()
-            else:
-                rec["transaction"].rollback()
-        raise
-    finally:
-        for rec in engines.values():
-            if isinstance(rec["engine"], AsyncEngine):
-                await rec["connection"].close()
-            else:
-                rec["connection"].close()
-        # Dispose all engines to prevent hanging connections
-        sa_manager.dispose_engines()
+                FixtureHandler.migrate_fixtures(bind_name=name, session=sessionmaker(bind=bind.engine))
 
 
-background_tasks = set()
+# All the binds are migrated and committed when this returns
+run_migrations(sa_manager, render_as_batch=True)
 
-if context.is_offline_mode():
-    run_migrations_offline()
-else:
-    try:
-        loop = asyncio.get_running_loop()
-        # We're already in an event loop (e.g., running in async context)
-        task = loop.create_task(run_migrations_online())
-        # Add task to the set. This creates a strong reference.
-        background_tasks.add(task)
-
-        # To prevent keeping references to finished tasks forever,
-        # make each task remove its own reference from the set after
-        # completion:
-        task.add_done_callback(background_tasks.discard)
-    except RuntimeError:
-        # No event loop is running, so we need to create one
-        asyncio.run(run_migrations_online())
+options = context.config.cmd_opts  # None when Alembic is called from Python
+if options and options.cmd[0].__name__ == "upgrade" and not context.is_offline_mode():
+    # Alembic can be invoked when an event loop is already running (e.g. in async context)
+    # so we use a separate thread, where we can always create a new one.
+    with ThreadPoolExecutor(max_workers=1) as executor:
+        executor.submit(asyncio.run, migrate_all_fixtures()).result()
