@@ -182,7 +182,10 @@ def trace_sqlalchemy_binds(
         bind.engine.sync_engine if isinstance(bind, SQLAlchemyAsyncBind) else bind.engine
         for bind in manager.get_binds().values()
     ]
-    SQLAlchemyInstrumentor().instrument(engines=engines, tracer_provider=tracer_provider)
+    # Fails rather than only logging when the instrumentation doesn't support the installed SQLAlchemy
+    SQLAlchemyInstrumentor().instrument(
+        engines=engines, tracer_provider=tracer_provider, raise_exception_on_conflict=True
+    )
     try:
         yield
     finally:

@@ -51,7 +51,7 @@ async def test_queries_are_traced_while_the_application_runs(tmp_path):
     with patch("common.telemetry.SQLAlchemyInstrumentor") as instrumentor:
         async with container_lifespan(container)(None):
             instrumentor.return_value.instrument.assert_called_once_with(
-                engines=[engine.sync_engine], tracer_provider=None
+                engines=[engine.sync_engine], tracer_provider=None, raise_exception_on_conflict=True
             )
             instrumentor.return_value.uninstrument.assert_not_called()
 

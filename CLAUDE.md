@@ -90,8 +90,9 @@ All applications share common initialization via `application_init()` in `src/co
 - Configures Dramatiq
 - Instruments OpenTelemetry
 
-The HTTP and Socket.io applications use `container_lifespan()` as their ASGI lifespan. It opens the container resources
-on startup and closes them on shutdown, including the database connections. Don't inject an asynchronous `Resource`: the
+The HTTP and Socket.io applications use `container_lifespan()` as their ASGI lifespan, and the Dramatiq worker the
+`ContainerResources` middleware. They open the container resources on startup and close them on shutdown: the database
+connections, and the tracing of their queries (`sqlalchemy_tracing`, which can't be in `instrument_third_party()`). Don't inject an asynchronous `Resource`: the
 class would receive a Future. Inject the provider it opens, such as `SQLAlchemyBindManager`.
 
 ### Domain Structure (example: `domains/books/`)
